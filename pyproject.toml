@@ -7,6 +7,7 @@ requires-python = "==3.12.*"  # match the Lambda's python3.12 runtime
 dependencies = [
     "geopandas>=1.2.0",
     "gspread>=6.2,<7",
+    "overturemaps>=2.1.2",
     "scipy>=1.18.1",
 ]
 
@@ -24,5 +25,5 @@ package = false
 select = ["E", "F", "W"]
 
 [tool.pytest.ini_options]
-pythonpath = ["labeler/lambda", "labeler/scripts", "peat-db-map-v1/scripts"]
-testpaths = ["labeler/tests", "peat-db-map-v1/tests"]
+pythonpath = ["labeler/lambda", "labeler/scripts", "peat-db-map-v1/scripts", "overture/scripts", "shared"]
+testpaths = ["labeler/tests", "peat-db-map-v1/tests", "overture/tests", "shared/tests"]
