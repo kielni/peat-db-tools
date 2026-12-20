@@ -1,12 +1,13 @@
 """Convert a Peat-DBase database into the files the v2 web map reads.
 
-Read Peat_DBase.csv and Peat_DBase.bib and write
+Read Peat_DBase.csv and write
 
 - cores.parquet: core points with ``core_id``, ``peat`` and
   ``flagged_from_investigation``, which the API returns by viewport
 - clusters.parquet: clusters with peat counts for zooms below
   ``CLUSTER_MAX_ZOOM``, which the API returns one zoom at a time
-- datasets.json: one entry per original dataset with its citations
+- datasets.json: the ``original_dataset`` names, which cards show as the
+  citation
 - cards/<n>.json: card rows for cores ``n * CHUNK_SIZE`` and up, with
   location group fields added
 
@@ -19,14 +20,11 @@ import argparse
 import json
 import logging
 import os
-import re
 from pathlib import Path
 
-import bibtexparser
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from bibtexparser.middlewares import LatexDecodingMiddleware, NormalizeFieldKeys
 
 from peat_clusters import build_clusters
 
@@ -122,68 +120,6 @@ def add_card_values(rows: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return rows
 
 
-def read_citations(path: Path) -> dict[str, str]:
-    """Return a citation line for each BibTeX key in the file.
-
-    A line reads "Authors (year). Title. Journal. DOI", leaving out parts
-    the entry lacks; LaTeX markup becomes plain text.
-    """
-    library = bibtexparser.parse_file(
-        str(path), append_middleware=[NormalizeFieldKeys(), LatexDecodingMiddleware()]
-    )
-    if library.failed_blocks:
-        log.warning(f"Could not parse {len(library.failed_blocks)} blocks in {path}")
-    citations: dict[str, str] = {}
-    for entry in library.entries:
-        values = {
-            key: re.sub(r"\s+", " ", str(field.value)).strip()
-            for key, field in entry.fields_dict.items()
-        }
-        author = values.get("author", "").replace(" and ", "; ")
-        year = values.get("year")
-        source = values.get("journal") or values.get("publisher")
-        doi = values.get("doi")
-        parts = [
-            f"{author} ({year})" if year else author,
-            values.get("title"),
-            source,
-            f"https://doi.org/{doi}" if doi else values.get("url"),
-        ]
-        citations[entry.key] = ". ".join(part for part in parts if part)
-    log.info(f"Read {len(citations):,} citations from {path}")
-    return citations
-
-
-def build_datasets_file(
-    rows: pd.DataFrame, citations: dict[str, str]
-) -> tuple[np.ndarray, list[dict[str, str]]]:
-    """Return each core's dataset index and the list of datasets.
-
-    Each dataset lists the citations for its first core's
-    ``original_dataset_source_citation``, one per line. A key can name
-    several citations ("Keys1987-xa; Thibault1992-ue"); a key missing from
-    the BibTeX file shows as the key itself.
-    """
-    # Number dataset names in order of first appearance:
-    # codes[row] is the row's dataset number, names[number] its name.
-    codes, names = pd.factorize(rows["original_dataset"])
-    keys = rows.groupby(codes)["original_dataset_source_citation"].first()
-    missing: set[str] = set()
-    datasets_file: list[dict[str, str]] = []
-    for i, name in enumerate(names):
-        lines: list[str] = []
-        # TODO: clean this up with citations; should not be hand-parsing
-        for key in keys[i].split(";"):
-            key = key.strip()
-            if key not in citations:
-                missing.add(key)
-            lines.append(citations.get(key, key))
-        datasets_file.append({"name": name, "source_notes": "\n".join(lines)})
-    if missing:
-        log.warning(f"{len(missing)} citation keys not in the BibTeX file")
-    return codes, datasets_file
-
-
 def sort_cores(cores: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Sort cores along a Hilbert curve and number them with ``core_id``.
 
@@ -261,11 +197,10 @@ def write_cores(cores: gpd.GeoDataFrame, path: Path) -> None:
     log.info(f"Wrote {len(markers):,} cores to {path} ({size_text(path)})")
 
 
-def write_json(data: list[dict], path: Path) -> None:
+def write_json(data: list, path: Path) -> None:
     """Write compact JSON."""
     with path.open("w") as f:
         json.dump(data, f, separators=(",", ":"))
-    log.info(f"Wrote {len(data):,} datasets to {path} ({size_text(path)})")
 
 
 def write_cards(cores: pd.DataFrame, out_dir: Path) -> None:
@@ -348,7 +283,7 @@ def write_clusters(cores: pd.DataFrame, path: Path) -> None:
     log.info(f"Wrote {len(clusters):,} clusters to {path} ({size_text(path)})")
 
 
-def main(database_dir: str, output_dir: str) -> None:
+def main(database_dir: Path, output_dir: Path) -> None:
     """Read the database, then write the map's files to the output directory."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -357,13 +292,13 @@ def main(database_dir: str, output_dir: str) -> None:
     # Keep peat class, depth, sample date and the investigation flag.
     rows = add_card_values(rows)
 
-    # List each dataset once with its citations. Each core stores its
-    # dataset's position in that list, so cards don't repeat the citations.
-    # TODO: v2 citations already use shared format; use directly instead of re-creating?
-    citations = read_citations(database_dir / "Peat_DBase.bib")
-    index, datasets_file = build_datasets_file(rows, citations)
+    # List each original_dataset name once, numbered in order of first
+    # appearance. Each core stores its number, so cards don't repeat the name.
+    index, names = pd.factorize(rows["original_dataset"])
     rows["dataset"] = index
-    write_json(datasets_file, output_dir / "datasets.json")
+    datasets_path = output_dir / "datasets.json"
+    write_json(list(names), datasets_path)
+    log.info(f"Wrote {len(names):,} to {datasets_path} ({size_text(datasets_path)})")
 
     # Number the cores along a Hilbert curve, so nearby cores share card
     # chunks and cores at one location get consecutive core_ids
@@ -387,9 +322,7 @@ if __name__ == "__main__":
     )
 
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "database_dir", type=Path, help="folder with Peat_DBase.csv and .bib"
-    )
+    parser.add_argument("database_dir", type=Path, help="folder with Peat_DBase.csv")
     parser.add_argument("output_dir", type=Path, help="folder for the map's files")
     args = parser.parse_args()
 

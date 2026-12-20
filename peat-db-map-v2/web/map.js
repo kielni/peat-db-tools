@@ -37,7 +37,7 @@ const pagerNext = document.getElementById("pager-next");
 
 const chunks = new Map(); // chunk number -> Promise of card rows
 const clusterZooms = new Map(); // zoom -> Promise of prebuilt clusters
-let datasets = null; // Promise of datasets.json, fetched on first click
+let datasets = null; // Promise of datasets.json (original_dataset names), fetched on first click
 let viewRequest = 0; // id of the latest API request for the view
 let clustersZoom = null; // zoom of the prebuilt clusters on the map
 let cardRequest = 0; // id of the latest card shown
@@ -569,13 +569,11 @@ async function showCoreCard(coreId) {
   try {
     const [row, allDatasets] = await cardData(coreId);
     if (request !== cardRequest) return;
-    const dataset = allDatasets[row.dataset];
     const fields = [
       ["Coordinates", coordinates(row)],
       ...CARD_FIELDS.map(([key, label]) => [label, row[key]]),
       ["Related", relatedText(row)],
-      ["Dataset", dataset.name],
-      ["Source notes", dataset.source_notes],
+      ["Citation", allDatasets[row.dataset]],
     ];
     const flags = [];
     if (!row.peat) flags.push(crossFlag("No peat measured"));
@@ -595,7 +593,7 @@ async function showLocationSummary(first, count) {
     const summary = row.location_summary;
     renderCard(`${count.toLocaleString()} cores at one location`, [
       ["Coordinates", coordinates(row)],
-      ["Datasets", summary.datasets.map((i) => allDatasets[i].name).join("; ")],
+      ["Citations", summary.datasets.map((i) => allDatasets[i]).join("; ")],
       ["Peat depth (cm)", summary.depth_cm && rangeText(summary.depth_cm)],
       ["Sample date", summary.sample_date && rangeText(summary.sample_date)],
     ]);

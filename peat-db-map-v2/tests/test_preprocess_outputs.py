@@ -27,7 +27,7 @@ def test_preprocess_outputs(build_dir: Path) -> None:
         "bbox",
     ]
     assert [card["core_id"] for card in cards] == list(cores["core_id"])
-    assert all(datasets[card["dataset"]]["source_notes"] for card in cards)
+    assert all(datasets[card["dataset"]] for card in cards)
     # The pager steps through a location's cores by consecutive core_id.
     group = [card["core_id"] for card in cards if card.get("location_count")]
     assert group == list(range(group[0], group[0] + len(group)))
