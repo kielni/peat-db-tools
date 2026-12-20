@@ -14,10 +14,11 @@ const MAX_ZOOM = 18;
 // Okabe–Ito colors, distinguishable with common color vision deficiencies.
 const CLUSTER_COLOR = "#0072B2";
 const LOCATION_COLOR = "#CC79A7"; // several cores at the same coordinates
-const PEAT_COLOR = "#E69F00";
-const NON_PEAT_COLOR = "#F0E442"; // depth_cm 0: the survey found no peat
-const ERROR_COLOR = "#E41A1C"; // flagged_from_investigation; distinct from orange
+const PEAT_COLOR = "#7B3294";
+const NON_PEAT_COLOR = "#999999"; // depth_cm 0: the survey found no peat
+const ERROR_COLOR = "#E41A1C"; // flagged_from_investigation
 const CROSS_COLOR = "#D7191C"; // card cross before a false flag
+const CHECK_COLOR = "#009E73"; // card check before a true flag
 
 // Card fields after the coordinates, in display order: [row key, label].
 const CARD_FIELDS = [
@@ -25,6 +26,19 @@ const CARD_FIELDS = [
   ["sample_date", "Sample date"],
   ["site_condition_class", "Site condition"],
 ];
+// sample_duplication_flag meanings, verbatim from the release's
+// DATA_DICTIONARY.md.
+const SAMPLE_DUPLICATION_FLAGS = {
+  1: "Sample obtained from a primary field study confirmed in/by the original publication/owner. No further duplicate assessment performed.",
+  2: "Sample not obtained from a confirmed primary field study and not detected as a possible duplicate.",
+  3: "Sample found to be the first instance of an exact duplicate.",
+  4: "Sample found to be the first instance of a rounded duplicate.",
+  5: "Sample found to be a redundant instance of a rounded duplicate, but we have low confidence that this is a true duplicate.",
+  6: "Sample found to be a redundant instance of an exact duplicate.",
+  7: "Sample found to be a redundant instance of a rounded duplicate and we have high confidence that this is a true duplicate.",
+  8: "Sample not obtained from a confirmed primary field study and found to potentially be the duplicate of another measurement within the same source dataset.",
+  9: "Sample found to be a redundant instance of an exact or highly confident duplicate, but contains additional information not present in the corresponding duplicate record (e.g., complementary measurements, metadata, or site attributes). Users should review both records before removing duplicates, as deleting either record may result in the loss of unique information.",
+};
 const card = document.getElementById("card");
 const cardTitle = document.getElementById("card-title");
 const cardFields = document.getElementById("card-fields");
@@ -503,12 +517,13 @@ function startCard() {
   return ++cardRequest;
 }
 
-// A flag line with a red cross, for a property the core lacks.
-function crossFlag(label) {
+// A flag line with a colored mark: a red cross for a property the core
+// lacks, a green check for one it has.
+function markFlag(symbol, color, label) {
   const mark = document.createElement("span");
   mark.className = "flag-mark";
-  mark.textContent = "✗";
-  mark.style.color = CROSS_COLOR;
+  mark.textContent = symbol;
+  mark.style.color = color;
   const item = document.createElement("li");
   item.append(mark, ` ${label}`);
   return item;
@@ -522,7 +537,7 @@ function alertFlag(label) {
   return item;
 }
 
-// Fields are [label, value] pairs; flags are list items from crossFlag or
+// Fields are [label, value] pairs; flags are list items from markFlag or
 // alertFlag, listed above the fields.
 function renderCard(title, fields, flags = []) {
   cardLoading.hidden = true;
@@ -555,15 +570,6 @@ function rangeText([low, high]) {
   return low === high ? String(low) : `${low} – ${high}`;
 }
 
-// Describe a core's relationship to cores at the same coordinates.
-function relatedText(row) {
-  if (!row.location_count) return "Unique location";
-  return (
-    `Duplicate location (core ${row.core_id - row.location_first + 1} of ` +
-    `${row.location_count.toLocaleString()})`
-  );
-}
-
 async function showCoreCard(coreId) {
   const request = startCard();
   try {
@@ -572,11 +578,20 @@ async function showCoreCard(coreId) {
     const fields = [
       ["Coordinates", coordinates(row)],
       ...CARD_FIELDS.map(([key, label]) => [label, row[key]]),
-      ["Related", relatedText(row)],
-      ["Citation", allDatasets[row.dataset]],
+      ["Dataset", allDatasets[row.dataset]],
     ];
+    // The release's flag columns hold the strings "True" and "1" to "9".
+    if (row.sample_duplication_flag !== "1") {
+      fields.push([
+        "Duplication status",
+        SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag],
+      ]);
+    }
     const flags = [];
-    if (!row.peat) flags.push(crossFlag("No peat measured"));
+    if (!row.peat) flags.push(markFlag("✗", CROSS_COLOR, "No peat measured"));
+    if (row.location_is_duplicate === "True") {
+      flags.push(markFlag("✓", CHECK_COLOR, "duplicate location"));
+    }
     if (row.flagged_from_investigation) flags.push(alertFlag("Error found"));
     renderCard(`Sample ID ${row.sample_id}`, fields, flags);
   } catch (error) {

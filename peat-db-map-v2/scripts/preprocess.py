@@ -220,6 +220,8 @@ def write_cards(cores: pd.DataFrame, out_dir: Path) -> None:
             "site_condition_class",
             "peat",
             "flagged_from_investigation",
+            "location_is_duplicate",
+            "sample_duplication_flag",
             "location_first",
             "location_count",
             "location_summary",
