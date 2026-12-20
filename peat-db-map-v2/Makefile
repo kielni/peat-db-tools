@@ -1,39 +1,59 @@
 include local.env
-# preprocess.py reads these settings from the environment
-export CHUNK_SIZE CLUSTER_MAX_ZOOM CLUSTER_RADIUS_PX
+export CHUNK_SIZE CLUSTER_MAX_ZOOM CLUSTER_RADIUS_PX KEY_SECRET
 
 DBASE = peat-dbase
 
-# The release's README names its version
+# Get version from peat-dbase
 VERSION = $(shell sed -n 's/^Current version of the database: Version //p' \
 	$(DBASE)/README.md)
 
-.PHONY: preprocess render api lint test
+# Get the stack name and region from samconfig.toml
+stack_output = sam list stack-outputs --output json \
+	| jq -r '.[] | select(.OutputKey == "$(1)") | .OutputValue'
+
+.PHONY: preprocess data api deploy local logs lint test
 
 ## Data
 
-# Remove old card chunks first so none from a larger run remain
 preprocess:
 	rm -rf build/cards
 	uv run python -m preprocess.main $(DBASE) build
 
-## Site
+data:
+	bucket=$$($(call stack_output,DataBucket)) && \
+	aws s3 cp build/cores.parquet s3://$$bucket/cores.parquet && \
+	aws s3 cp build/clusters.parquet s3://$$bucket/clusters.parquet && \
+	aws s3 cp build/datasets.json s3://$$bucket/datasets.json && \
+	aws s3 sync build/cards s3://$$bucket/cards --delete
 
-# Write index.html and map.js (with the MapTiler key, the release version
-# and settings filled in) into build/, beside the card chunks and
-# datasets.json. Serve the page with `npx http-server build -p 8080 -c-1`.
-render:
-	cp web/index.html build/index.html
+## API
+
+api:
+	rm -rf build/api
+	mkdir -p build/api
+	cp api/app.py api/queries.py api/Dockerfile web/index.html build/api/
 	sed -e 's|__MAPTILER_API_KEY__|$(MAPTILER_API_KEY)|' \
 		-e 's|__PEAT_DBASE_VERSION__|$(VERSION)|' \
 		-e 's|__CHUNK_SIZE__|$(CHUNK_SIZE)|' \
 		-e 's|__CLUSTER_MAX_ZOOM__|$(CLUSTER_MAX_ZOOM)|' \
 		-e 's|__CLUSTER_RADIUS_PX__|$(CLUSTER_RADIUS_PX)|' \
-		web/map.js > build/map.js
+		web/map.js > build/api/map.js
+	uv run python -m keys.main $(DBASE)/Peat_DBase.csv build/api/key_hashes.json \
+		build/keys.csv
+	uv export --frozen --only-group api --no-emit-project \
+		-o build/api/requirements.txt > /dev/null
+	sam build
 
-# Development API on port 8000, reloaded on save
-api:
-	uv run fastapi dev dev_api.py
+# Create or update the stack (settings in samconfig.toml)
+deploy: api
+	sam deploy
+
+# Run the image at http://127.0.0.1:3000/#key=<admin key> ; read from S3 bucket
+local: api
+	sam local start-api
+
+logs:
+	sam logs --tail
 
 ## Checks
 

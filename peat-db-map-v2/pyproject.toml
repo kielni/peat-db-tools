@@ -10,8 +10,11 @@ dependencies = [
 ]
 
 [dependency-groups]
+api = [
+    "geopandas>=1.2.1",
+    "pyarrow>=26.0.1",
+]
 dev = [
-    "fastapi[standard]>=0.168.3",
     "pytest",
     "ruff>=0.17.3",
 ]
@@ -24,5 +27,5 @@ package = false
 select = ["E", "F", "W"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "api"]
 testpaths = ["tests"]

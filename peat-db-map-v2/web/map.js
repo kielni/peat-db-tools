@@ -5,8 +5,9 @@ const CHUNK_SIZE = __CHUNK_SIZE__;
 const CLUSTER_MAX_ZOOM = __CLUSTER_MAX_ZOOM__;
 const CLUSTER_RADIUS_PX = __CLUSTER_RADIUS_PX__;
 
-// dev_api.py (`make api`).
-const API_URL = "http://127.0.0.1:8000";
+// The personal link ends in #key=…; browsers never send the fragment to a
+// server, so the page sends the key in an Authorization header.
+const KEY = new URLSearchParams(window.location.hash.slice(1)).get("key");
 // Client-side clusters stay on up to the map's maximum zoom, so cores at
 // identical coordinates remain one cluster.
 const MAX_ZOOM = 18;
@@ -39,6 +40,7 @@ const SAMPLE_DUPLICATION_FLAGS = {
   8: "Sample not obtained from a confirmed primary field study and found to potentially be the duplicate of another measurement within the same source dataset.",
   9: "Sample found to be a redundant instance of an exact or highly confident duplicate, but contains additional information not present in the corresponding duplicate record (e.g., complementary measurements, metadata, or site attributes). Users should review both records before removing duplicates, as deleting either record may result in the loss of unique information.",
 };
+const keyMessage = document.getElementById("key-message");
 const card = document.getElementById("card");
 const cardTitle = document.getElementById("card-title");
 const cardFields = document.getElementById("card-fields");
@@ -51,7 +53,7 @@ const pagerNext = document.getElementById("pager-next");
 
 const chunks = new Map(); // chunk number -> Promise of card rows
 const clusterZooms = new Map(); // zoom -> Promise of prebuilt clusters
-let datasets = null; // Promise of datasets.json (original_dataset names), fetched on first click
+let datasets = null; // Promise of the original_dataset names, fetched on first click
 let viewRequest = 0; // id of the latest API request for the view
 let clustersZoom = null; // zoom of the prebuilt clusters on the map
 let cardRequest = 0; // id of the latest card shown
@@ -67,9 +69,18 @@ function collection(features) {
   return { type: "FeatureCollection", features };
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+// Fetch an API path on the page's own origin, with the key. Without a key,
+// or when the API refuses it, show the message asking for the personal link.
+async function fetchJson(path) {
+  if (!KEY) {
+    keyMessage.hidden = false;
+    throw new Error("The link has no key");
+  }
+  const response = await fetch(path, {
+    headers: { Authorization: `Bearer ${KEY}` },
+  });
+  if (response.status === 403) keyMessage.hidden = false;
+  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
   return response.json();
 }
 
@@ -363,7 +374,7 @@ function viewBbox() {
 
 function clustersFor(zoom) {
   if (!clusterZooms.has(zoom)) {
-    const request = fetchJson(`${API_URL}/clusters?zoom=${zoom}&bbox=${viewBbox()}`);
+    const request = fetchJson(`/clusters?zoom=${zoom}&bbox=${viewBbox()}`);
     // Forget failed requests so a later move can retry.
     request.catch(() => clusterZooms.delete(zoom));
     clusterZooms.set(zoom, request);
@@ -386,7 +397,7 @@ async function loadView() {
         clustersZoom = zoom;
       }
     } else {
-      const cores = await fetchJson(`${API_URL}/cores?bbox=${viewBbox()}`);
+      const cores = await fetchJson(`/cores?bbox=${viewBbox()}`);
       if (request === viewRequest) setSourceData("cores", locations(cores.features));
     }
   } catch (error) {
@@ -481,7 +492,7 @@ function coreRange(first, count) {
 function chunkFor(coreId) {
   const n = Math.floor(coreId / CHUNK_SIZE);
   if (!chunks.has(n)) {
-    const request = fetchJson(`cards/${n}.json`);
+    const request = fetchJson(`/cards?n=${n}`);
     // Forget failed requests so a later click can retry.
     request.catch(() => chunks.delete(n));
     chunks.set(n, request);
@@ -491,7 +502,7 @@ function chunkFor(coreId) {
 
 function datasetList() {
   if (!datasets) {
-    datasets = fetchJson("datasets.json");
+    datasets = fetchJson("/datasets");
     datasets.catch(() => {
       datasets = null;
     });

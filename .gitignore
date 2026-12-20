@@ -16,3 +16,4 @@ background
 data
 claude.py
 plan.md
+.aws-sam/
