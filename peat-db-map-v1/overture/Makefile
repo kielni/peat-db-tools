@@ -1,5 +1,5 @@
 # Overture features: download, select and map buildings, roads, railways and
-# water (lint/test live at the root). Settings come from local.env (see
+# water (lint/test live in ../Makefile). Settings come from local.env (see
 # local.env.example).
 include local.env
 

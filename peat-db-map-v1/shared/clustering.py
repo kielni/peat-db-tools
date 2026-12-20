@@ -1,6 +1,6 @@
 """Supercluster-style point clusters for maps, built ahead of time.
 
-Shared by peat-db-map-v1 and overture. Clusters follow mapbox/supercluster:
+Shared by peat-db-map-v1 and its overture tool. Clusters follow mapbox/supercluster:
 hierarchical greedy clustering in Web Mercator pixel space, built from the
 highest zoom down so clusters nest across zooms.
 """

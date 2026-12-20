@@ -12,3 +12,7 @@ node_modules/
 data/labels.csv
 peat-db-map-v1/build
 peat-db-map-v1/local.env
+background
+data
+claude.py
+plan.md
