@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import preprocess
+from preprocess.main import main
 
 TESTS_DIR = Path(__file__).resolve().parent
 
@@ -21,5 +21,5 @@ def build_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
         patch.setenv("CHUNK_SIZE", "1000")
         patch.setenv("CLUSTER_MAX_ZOOM", "8")
         patch.setenv("CLUSTER_RADIUS_PX", "40")
-        preprocess.main(database, output)
+        main(database, output)
     return output

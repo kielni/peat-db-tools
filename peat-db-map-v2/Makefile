@@ -15,7 +15,7 @@ VERSION = $(shell sed -n 's/^Current version of the database: Version //p' \
 # Remove old card chunks first so none from a larger run remain
 preprocess:
 	rm -rf build/cards
-	uv run python scripts/preprocess.py $(DBASE) build
+	uv run python -m preprocess.main $(DBASE) build
 
 ## Site
 
