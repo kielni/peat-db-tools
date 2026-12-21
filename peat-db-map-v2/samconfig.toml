@@ -1,20 +1,13 @@
-# SAM CLI settings for this stack, as `sam deploy --guided` writes them.
-# https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-config.html
 version = 0.1
+
+[default.deploy.parameters]
+resolve_s3 = true
+s3_prefix = "peat-map-v2"
+region = "us-east-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "DataBucket=\"peat-db-map-v2\""
 
 [default.global.parameters]
 stack_name = "peat-map-v2"
 region = "us-east-1"
-
-[default.deploy.parameters]
-capabilities = "CAPABILITY_IAM"
-# SAM creates and manages the ECR repository for the image.
-resolve_image_repos = true
-# Show the change set and ask before applying it.
-confirm_changeset = true
-parameter_overrides = "DataBucket=peat-db-map-v2"
-
-[default.local_start_api.parameters]
-parameter_overrides = "DataBucket=peat-db-map-v2"
-# Keep one container running, so each request doesn't import geopandas again.
-warm_containers = "EAGER"

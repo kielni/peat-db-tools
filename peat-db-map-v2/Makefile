@@ -1,5 +1,5 @@
 include local.env
-export CHUNK_SIZE CLUSTER_MAX_ZOOM CLUSTER_RADIUS_PX KEY_SECRET
+export CHUNK_SIZE CLUSTER_MAX_ZOOM CLUSTER_RADIUS_PX
 
 DBASE = peat-dbase
 
@@ -11,7 +11,7 @@ VERSION = $(shell sed -n 's/^Current version of the database: Version //p' \
 stack_output = sam list stack-outputs --output json \
 	| jq -r '.[] | select(.OutputKey == "$(1)") | .OutputValue'
 
-.PHONY: preprocess data api deploy local logs lint test
+.PHONY: preprocess data api deploy local logs show-url lint test
 
 ## Data
 
@@ -38,7 +38,7 @@ api:
 		-e 's|__CLUSTER_MAX_ZOOM__|$(CLUSTER_MAX_ZOOM)|' \
 		-e 's|__CLUSTER_RADIUS_PX__|$(CLUSTER_RADIUS_PX)|' \
 		web/map.js > build/api/map.js
-	uv run python -m keys.main $(DBASE)/Peat_DBase.csv build/api/key_hashes.json \
+	@KEY_SECRET='$(KEY_SECRET)' uv run python -m keys.main $(DBASE)/Peat_DBase.csv build/api/key_hashes.json \
 		build/keys.csv
 	uv export --frozen --only-group api --no-emit-project \
 		-o build/api/requirements.txt > /dev/null
@@ -46,11 +46,16 @@ api:
 
 # Create or update the stack (settings in samconfig.toml)
 deploy: api
-	sam deploy
+	sam deploy --image-repository \
+		$(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com/$(ECR_REPO)
 
 # Run the image at http://127.0.0.1:3000/#key=<admin key> ; read from S3 bucket
 local: api
 	sam local start-api
+
+# Print the admin link: the stack's URL and the admin key from build/keys.csv
+show-url:
+	@echo "$$($(call stack_output,ApiUrl))#key=$$(grep '^admin,' build/keys.csv | cut -d, -f3)"
 
 logs:
 	sam logs --tail

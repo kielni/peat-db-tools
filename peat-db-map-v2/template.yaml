@@ -48,6 +48,14 @@ Resources:
       DockerContext: build/api
       Dockerfile: Dockerfile
 
+  # The function's default log group, created here to expire logs after 7 days
+  # (Lambda keeps them forever otherwise).
+  MapFunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${MapFunction}"
+      RetentionInDays: 7
+
 Outputs:
   ApiUrl:
     Description: Base URL of the map; links are ApiUrl#key=...
