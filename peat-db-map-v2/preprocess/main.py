@@ -38,8 +38,6 @@ def read_cores(path: Path) -> gpd.GeoDataFrame:
 
     Convert ``lat`` and ``lon`` to numeric.
     Drop rows with missing or out-of-range coordinates.
-    Use  ``original_dataset``, ``original_entry_num`` as a key
-    # TODO: not unique; last row read wins
     """
     log.info(f"Reading {path} ({size_text(path)})")
     df = pd.read_csv(path, dtype=str, keep_default_na=False)
@@ -53,14 +51,9 @@ def read_cores(path: Path) -> gpd.GeoDataFrame:
         log.warning(f"Dropping {invalid_count:,} rows with invalid lat/lon")
         df = df[valid]
 
-    unique = df.drop_duplicates(["original_dataset", "original_entry_num"], keep="last")
-    log.info(
-        f"Dropped {len(df) - len(unique):,} rows that repeat an earlier "
-        f"original_dataset and original_entry_num; kept {len(unique):,} rows"
-    )
     return gpd.GeoDataFrame(
-        unique.reset_index(drop=True),
-        geometry=gpd.points_from_xy(unique["lon"], unique["lat"]),
+        df.reset_index(drop=True),
+        geometry=gpd.points_from_xy(df["lon"], df["lat"]),
         crs="EPSG:4326",
     )
 
@@ -94,20 +87,53 @@ def number_datasets(rows: gpd.GeoDataFrame, path: Path) -> gpd.GeoDataFrame:
     return rows
 
 
+def merge_samples(rows: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Merge rows that share a ``sample_id``: the same sample, reported again.
+
+    Keep each sample's row with the lowest ``sample_duplication_flag`` (the
+    first in the file on ties), and every row flagged 1 (confirmed primary
+    field study) or 9 (a duplicate with extra information). Drop the rest.
+
+    The lowest-flag row gets ``other_datasets``: the ``dataset`` numbers of
+    its dropped rows, without its own. Rows with none get ``None``.
+    """
+    flags = rows["sample_duplication_flag"].astype(int)
+    lowest = flags.groupby(rows["sample_id"]).idxmin()
+    kept = rows.index.isin(lowest) | flags.isin([1, 9])
+
+    other_datasets: dict[int, list[int]] = {}
+    for sample_id, datasets in rows[~kept].groupby("sample_id")["dataset"]:
+        row = lowest[sample_id]
+        others = [int(d) for d in datasets.unique() if d != rows.at[row, "dataset"]]
+        if others:
+            other_datasets[row] = others
+    merged = rows[kept].copy()
+    merged["other_datasets"] = [other_datasets.get(row) for row in merged.index]
+    log.info(
+        f"Dropped {len(rows) - len(merged):,} rows that repeat a sample; "
+        f"kept {len(merged):,} rows"
+    )
+    return merged
+
+
 def sort_cores(cores: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """Sort cores along a Hilbert curve and number them with ``core_id``.
 
     Ties in Hilbert distance sort by location (identical coordinates), so
     nearby cores share card chunks and cores at the same coordinates get
-    consecutive ``core_id``s.
+    consecutive ``core_id``s. Within a location, a sample's cores sit
+    together, lowest ``sample_duplication_flag`` first, which is the order
+    the pager shows them in.
     """
     keys = pd.DataFrame(
         {
             "distance": cores.hilbert_distance(),
             "location": cores.groupby(["lat", "lon"]).ngroup(),
+            "sample": cores["sample_id"].astype(int),
+            "flag": cores["sample_duplication_flag"].astype(int),
         }
     )
-    order = keys.sort_values(["distance", "location"], kind="stable").index
+    order = keys.sort_values(list(keys.columns), kind="stable").index
     sorted_cores = cores.loc[order].reset_index(drop=True)
     sorted_cores.insert(0, "core_id", np.arange(len(sorted_cores)))
     log.info(f"Sorted {len(sorted_cores):,} cores by Hilbert distance")
@@ -129,8 +155,9 @@ def main(database_dir: Path, output_dir: Path) -> None:
     """Read the database, then write the map's files to the output directory."""
     output_dir.mkdir(parents=True, exist_ok=True)
     rows = read_cores(database_dir / "Peat_DBase.csv")
-    rows = add_marker_values(rows)
     rows = number_datasets(rows, output_dir / "datasets.json")
+    rows = merge_samples(rows)
+    rows = add_marker_values(rows)
     cores = sort_cores(rows)
     write_cores(cores, output_dir / "cores.parquet")
     write_clusters(cores, output_dir / "clusters.parquet")

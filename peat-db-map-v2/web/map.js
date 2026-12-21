@@ -623,15 +623,17 @@ async function showCoreCard(coreId) {
   try {
     const [row, allDatasets] = await cardData(coreId);
     if (request !== cardRequest) return;
+    // The core's own dataset, then those of its merged duplicates.
+    const datasets = [row.dataset, ...(row.other_datasets ?? [])];
     const fields = [
       ["Coordinates", coordinates(row)],
       ...CARD_FIELDS.map(([key, label]) => [label, row[key]]),
-      ["Dataset", allDatasets[row.dataset]],
+      ["Dataset", datasets.map((i) => allDatasets[i]).join("; ")],
     ];
     // The release's sample_duplication_flag holds the strings "1" to "9".
     if (row.sample_duplication_flag !== "1") {
       fields.push([
-        "Duplication status",
+        `Duplication status ${row.sample_duplication_flag}`,
         SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag],
       ]);
     }

@@ -62,8 +62,9 @@ def add_location_groups(cores: pd.DataFrame) -> pd.DataFrame:
 
     Each core in a group of two or more gets ``location_first`` (the
     group's first ``core_id``) and ``location_count``. The group's first
-    core also gets ``location_summary``: its datasets and its depth and
-    sample date ranges. Cores alone at their location get ``None``.
+    core also gets ``location_summary``: its datasets, counting those in
+    ``other_datasets``, and its depth and sample date ranges. Cores alone at
+    their location get ``None``.
     """
     groups = cores.groupby(["lat", "lon"])["core_id"]
     first = groups.transform("min")
@@ -85,8 +86,11 @@ def add_location_groups(cores: pd.DataFrame) -> pd.DataFrame:
     summaries: list[dict | None] = [None] * len(cores)
     depth_cm = pd.to_numeric(cores["depth_cm"], errors="coerce").astype(float)
     for _, group in cores[shared].groupby(["lat", "lon"]):
+        datasets = set(group["dataset"])
+        for others in group["other_datasets"].dropna():
+            datasets.update(others)
         summaries[int(group["core_id"].min())] = {
-            "datasets": sorted(int(d) for d in group["dataset"].unique()),
+            "datasets": sorted(int(d) for d in datasets),
             "depth_cm": value_range(depth_cm[group.index]),
             "sample_date": value_range(group["sample_date"]),
         }
@@ -108,6 +112,7 @@ def write_cards(cores: pd.DataFrame, out_dir: Path) -> None:
             "core_id",
             "sample_id",
             "dataset",
+            "other_datasets",
             "lat",
             "lon",
             "depth_cm",

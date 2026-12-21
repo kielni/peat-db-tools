@@ -49,7 +49,7 @@ def test_handler(
     clusters = get("/clusters", params, key_for("admin"))
     assert clusters["statusCode"] == 200
     features = json.loads(body(clusters))["features"]
-    assert sum(feature["properties"]["count"] for feature in features) == 11
+    assert sum(feature["properties"]["count"] for feature in features) == 15
 
     source_key = key_for("Treat et al. (2017; 2019)")
     assert get("/clusters", params, source_key)["statusCode"] == 403
