@@ -7,7 +7,7 @@ Description: >
 Parameters:
   DataBucket:
     Type: String
-    Description: Name of the private bucket with the map's data files (S3_BUCKET)
+    Description: Name of the private bucket with the map's data files
 
 Resources:
   # sam delete keeps the bucket and its data.
@@ -31,10 +31,9 @@ Resources:
       MemorySize: 1024
       # The HTTP API ends a request at 30 s.
       Timeout: 30
-      # The parameter, not the bucket resource, so sam local gets the name too.
       Environment:
         Variables:
-          S3_BUCKET: !Ref DataBucket
+          DATA_URI: !Sub "s3://${DataBucket}"
       # A role that may list and read only the data bucket, and write logs
       Policies:
         - S3ReadPolicy:

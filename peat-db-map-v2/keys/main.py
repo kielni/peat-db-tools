@@ -10,7 +10,7 @@ same secret always gives the same keys, so nothing stores them.
   each ``original_dataset``, sorted; a link is the stack's ApiUrl, then
   ``#key=`` and the key
 
-`make api` runs this before every build. KEY_SECRET comes from the
+`make render` runs this before every build. KEY_SECRET comes from the
 environment.
 
 Usage: python -m keys.main PEAT_DBASE_CSV HASHES_JSON KEYS_CSV

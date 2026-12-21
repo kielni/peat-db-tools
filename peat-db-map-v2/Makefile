@@ -11,7 +11,7 @@ VERSION = $(shell sed -n 's/^Current version of the database: Version //p' \
 stack_output = sam list stack-outputs --output json \
 	| jq -r '.[] | select(.OutputKey == "$(1)") | .OutputValue'
 
-.PHONY: preprocess data api deploy local logs show-url lint test
+.PHONY: preprocess data render api deploy local logs show-url lint test
 
 ## Data
 
@@ -28,10 +28,11 @@ data:
 
 ## API
 
-api:
+# Fill build/api/ with the page and key hashes
+render:
 	rm -rf build/api
 	mkdir -p build/api
-	cp api/app.py api/queries.py api/Dockerfile web/index.html build/api/
+	cp web/index.html build/api/
 	sed -e 's|__MAPTILER_API_KEY__|$(MAPTILER_API_KEY)|' \
 		-e 's|__PEAT_DBASE_VERSION__|$(VERSION)|' \
 		-e 's|__CHUNK_SIZE__|$(CHUNK_SIZE)|' \
@@ -40,6 +41,10 @@ api:
 		web/map.js > build/api/map.js
 	@KEY_SECRET='$(KEY_SECRET)' uv run python -m keys.main $(DBASE)/Peat_DBase.csv build/api/key_hashes.json \
 		build/keys.csv
+
+# Build the image
+api: render
+	cp api/app.py api/queries.py api/Dockerfile build/api/
 	uv export --frozen --only-group api --no-emit-project \
 		-o build/api/requirements.txt > /dev/null
 	sam build
@@ -49,9 +54,13 @@ deploy: api
 	sam deploy --image-repository \
 		$(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com/$(ECR_REPO)
 
-# Run the image at http://127.0.0.1:3000/#key=<admin key> ; read from S3 bucket
-local: api
-	sam local start-api
+# Run at http://127.0.0.1:3000/#key=<admin key> ; read the data from build/.
+# On each change in web/ or api/, watchfiles fills build/api/ again and restarts
+# the server; exec makes the server the process that watchfiles stops.
+local:
+	DATA_URI=$(CURDIR)/build uv run watchfiles \
+		"sh -c 'make render && cd build/api && exec python $(CURDIR)/api/local.py'" \
+		web api
 
 # Print the admin link: the stack's URL and the admin key from build/keys.csv
 show-url:

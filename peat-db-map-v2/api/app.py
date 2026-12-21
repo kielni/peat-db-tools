@@ -1,13 +1,14 @@
 """Lambda handler behind an HTTP API: the map page and its data.
 
 ``/`` and ``/map.js`` return the page with no key. The data routes
-(``/clusters``, ``/cores``, ``/cards``, ``/datasets``) read the private
-S3_BUCKET and need ``Authorization: Bearer <admin key>``. The image holds
-key_hashes.json, SHA-256(key) -> source, never a key or KEY_SECRET.
+(``/clusters``, ``/cores``, ``/cards``, ``/datasets``) read DATA_URI
+(the private bucket, or build/ under `make local`) and need
+``Authorization: Bearer <admin key>``. The image holds key_hashes.json,
+SHA-256(key) -> source, never a key or KEY_SECRET.
 
 Lambda caps a response at 6 MB and HTTP APIs don't compress, so every
 response is gzipped and returned base64-encoded. HTTP APIs send the same
-event format (payload 2.0) as Function URLs, and sam local start-api runs it.
+event format (payload 2.0) as Function URLs.
 """
 
 import base64
@@ -20,7 +21,7 @@ from typing import Any
 
 import queries
 
-DATA_URI = f"s3://{os.environ.get('S3_BUCKET', '')}"
+DATA_URI = os.environ.get("DATA_URI", "")
 
 
 def response(status: int, body: str | bytes, content_type: str) -> dict[str, Any]:
