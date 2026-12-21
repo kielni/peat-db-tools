@@ -244,14 +244,17 @@ function addCountLayers(id, source, count, extra, color) {
 
 maptilersdk.config.apiKey = MAPTILER_KEY;
 
-// Optional ?lat=y&lng=x in the page URL opens the map zoomed in on that point;
-// otherwise it opens on the world view.
+// Optional ?lat=y&lng=x&zoom=z in the page URL opens the map on that point, at
+// zoom 15 when the zoom is missing or out of range; otherwise it opens on the
+// world view.
 function startView() {
   const params = new URLSearchParams(window.location.search);
   const lat = parseFloat(params.get("lat"));
   const lng = parseFloat(params.get("lng"));
+  const zoom = parseFloat(params.get("zoom"));
   if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-    return { center: [lng, lat], zoom: MAX_ZOOM };
+    const inRange = zoom >= 0 && zoom <= MAX_ZOOM;
+    return { center: [lng, lat], zoom: inRange ? zoom : 15 };
   }
   return { center: [0, 20], zoom: 1.5 };
 }
@@ -330,6 +333,17 @@ map.on("load", () => {
 });
 
 map.on("moveend", loadView);
+// Keep ?lat=y&lng=x&zoom=z in the page URL at the map's center and zoom, so a
+// copied link opens on the same view. replaceState leaves the browser history
+// alone, and wrap() keeps lng within ±180 after panning across the antimeridian.
+map.on("moveend", () => {
+  const { lat, lng } = map.getCenter().wrap();
+  const url = new URL(window.location.href);
+  url.searchParams.set("lat", lat.toFixed(5));
+  url.searchParams.set("lng", lng.toFixed(5));
+  url.searchParams.set("zoom", map.getZoom().toFixed(2));
+  history.replaceState(null, "", url);
+});
 map.on("render", updateDonuts);
 map.on("click", handleClick);
 document.getElementById("card-close").addEventListener("click", closeCard);
@@ -408,7 +422,14 @@ async function loadView() {
 function handleClick(event) {
   const { lat, lng } = event.lngLat;
   console.log(`click at ${lat}, ${lng}, zoom ${map.getZoom().toFixed(2)}`);
-  const [core] = map.queryRenderedFeatures(event.point, {
+  // Search 6 px around the click, so a click just off a small marker still
+  // hits it.
+  const { x, y } = event.point;
+  const nearClick = [
+    [x - 6, y - 6],
+    [x + 6, y + 6],
+  ];
+  const [core] = map.queryRenderedFeatures(nearClick, {
     layers: ["cores-point"],
   });
   if (core) {
@@ -416,7 +437,7 @@ function handleClick(event) {
     showCoreCard(core.properties.core_id);
     return;
   }
-  const [location] = map.queryRenderedFeatures(event.point, {
+  const [location] = map.queryRenderedFeatures(nearClick, {
     layers: ["cores-location-circle"],
   });
   if (location) {
@@ -548,8 +569,9 @@ function alertFlag(label) {
   return item;
 }
 
-// Fields are [label, value] pairs; flags are list items from markFlag or
-// alertFlag, listed above the fields.
+// Fields are [label, value] pairs, where a value is text or a list of
+// strings and elements; flags are list items from markFlag or alertFlag,
+// listed above the fields.
 function renderCard(title, fields, flags = []) {
   cardLoading.hidden = true;
   cardTitle.textContent = title;
@@ -558,7 +580,11 @@ function renderCard(title, fields, flags = []) {
     const term = document.createElement("dt");
     term.textContent = label;
     const detail = document.createElement("dd");
-    detail.textContent = value === "" || value == null ? "—" : String(value);
+    if (Array.isArray(value)) {
+      detail.append(...value);
+    } else {
+      detail.textContent = value === "" || value == null ? "—" : String(value);
+    }
     cardFields.append(term, detail);
   }
 }
@@ -592,17 +618,19 @@ async function showCoreCard(coreId) {
       ["Dataset", allDatasets[row.dataset]],
     ];
     // The release's flag columns hold the strings "True" and "1" to "9".
+    const duplication = [];
     if (row.sample_duplication_flag !== "1") {
-      fields.push([
-        "Duplication status",
-        SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag],
-      ]);
+      duplication.push(SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag]);
     }
+    if (row.location_is_duplicate === "True") {
+      const marks = document.createElement("ul");
+      marks.className = "flag-list";
+      marks.append(markFlag("✓", CHECK_COLOR, "duplicate location"));
+      duplication.push(marks);
+    }
+    if (duplication.length) fields.push(["Duplication status", duplication]);
     const flags = [];
     if (!row.peat) flags.push(markFlag("✗", CROSS_COLOR, "No peat measured"));
-    if (row.location_is_duplicate === "True") {
-      flags.push(markFlag("✓", CHECK_COLOR, "duplicate location"));
-    }
     if (row.flagged_from_investigation) flags.push(alertFlag("Error found"));
     renderCard(`Sample ID ${row.sample_id}`, fields, flags);
   } catch (error) {
