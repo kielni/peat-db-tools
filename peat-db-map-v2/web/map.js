@@ -13,13 +13,19 @@ const KEY = new URLSearchParams(window.location.hash.slice(1)).get("key");
 const MAX_ZOOM = 18;
 
 // Okabe–Ito colors, distinguishable with common color vision deficiencies.
-const CLUSTER_COLOR = "#0072B2";
 const LOCATION_COLOR = "#CC79A7"; // several cores at the same coordinates
-const PEAT_COLOR = "#7B3294";
-const NON_PEAT_COLOR = "#999999"; // depth_cm 0: the survey found no peat
+const PEAT_COLOR = "#14B8A6"; // teal
+const NON_PEAT_COLOR = "#E0A100"; // mustard; depth_cm 0: the survey found no peat
 const ERROR_COLOR = "#E41A1C"; // flagged_from_investigation
 const CROSS_COLOR = "#D7191C"; // card cross before a false flag
-const CHECK_COLOR = "#009E73"; // card check before a true flag
+
+// Legend rows, in display order: [marker color, description].
+const LEGEND = [
+  [PEAT_COLOR, "Peat"],
+  [NON_PEAT_COLOR, "No peat"],
+  [ERROR_COLOR, "Error found"],
+  [LOCATION_COLOR, "Several cores at one location"],
+];
 
 // Card fields after the coordinates, in display order: [row key, label].
 const CARD_FIELDS = [
@@ -92,25 +98,25 @@ function countLabel(count) {
   return String(count);
 }
 
-// The largest donut, about 42 px across, fits within CLUSTER_RADIUS_PX.
+// The largest donut, about 48 px across, fits within CLUSTER_RADIUS_PX.
 // clusterRadiusPx and clusterRadius give the same sizes.
 function clusterRadiusPx(count) {
-  if (count >= 1000) return 19;
-  if (count >= 100) return 16;
-  if (count >= 10) return 13;
-  return 10;
+  if (count >= 1000) return 22;
+  if (count >= 100) return 19;
+  if (count >= 10) return 16;
+  return 13;
 }
 
 function clusterRadius(count) {
-  return ["step", count, 10, 10, 13, 100, 16, 1000, 19];
+  return ["step", count, 13, 10, 16, 100, 19, 1000, 22];
 }
 
-// A donut whose ring shows the peat (orange) and non-peat (yellow) shares of
-// a cluster, around the cluster color with the core count, following
+// A donut whose ring shows the peat (teal) and non-peat (mustard) shares of
+// a cluster, around a white center with the core count, following
 // MapLibre's HTML clusters example.
 function donutElement(count, peatCount) {
   const r = clusterRadiusPx(count);
-  const ring = r * 0.35;
+  const ring = 4;
   const ringRadius = r - ring / 2;
   const circumference = 2 * Math.PI * ringRadius;
   const peatLength = (peatCount / count) * circumference;
@@ -125,9 +131,9 @@ function donutElement(count, peatCount) {
       <circle r="${ringRadius}" fill="none" stroke="${PEAT_COLOR}"
         stroke-width="${ring}" transform="rotate(-90)"
         stroke-dasharray="${peatLength} ${circumference}" />
-      <circle r="${r - ring}" fill="${CLUSTER_COLOR}" />
-      <text dominant-baseline="central" text-anchor="middle" fill="#ffffff"
-        font-family="system-ui, sans-serif" font-size="11" font-weight="bold">
+      <circle r="${r - ring}" fill="#ffffff" />
+      <text dominant-baseline="central" text-anchor="middle" fill="#000000"
+        font-family="system-ui, sans-serif" font-size="13">
         ${countLabel(count)}
       </text>
     </svg>`;
@@ -240,6 +246,15 @@ function addCountLayers(id, source, count, extra, color) {
     },
     paint: { "text-color": "#ffffff" },
   });
+}
+
+for (const [color, description] of LEGEND) {
+  const swatch = document.createElement("span");
+  swatch.className = "swatch";
+  swatch.style.background = color;
+  const item = document.createElement("li");
+  item.append(swatch, description);
+  document.getElementById("legend").append(item);
 }
 
 maptilersdk.config.apiKey = MAPTILER_KEY;
@@ -544,13 +559,14 @@ function startCard() {
   cardFields.replaceChildren();
   cardFlags.replaceChildren();
   cardLoading.hidden = false;
+  card.classList.toggle("summary", group?.page === 0);
   card.hidden = false;
   updatePager();
   return ++cardRequest;
 }
 
-// A flag line with a colored mark: a red cross for a property the core
-// lacks, a green check for one it has.
+// A flag line with a colored mark, such as a red cross for a property the
+// core lacks.
 function markFlag(symbol, color, label) {
   const mark = document.createElement("span");
   mark.className = "flag-mark";
@@ -569,9 +585,8 @@ function alertFlag(label) {
   return item;
 }
 
-// Fields are [label, value] pairs, where a value is text or a list of
-// strings and elements; flags are list items from markFlag or alertFlag,
-// listed above the fields.
+// Fields are [label, value] pairs; flags are list items from markFlag or
+// alertFlag, listed above the fields.
 function renderCard(title, fields, flags = []) {
   cardLoading.hidden = true;
   cardTitle.textContent = title;
@@ -580,11 +595,7 @@ function renderCard(title, fields, flags = []) {
     const term = document.createElement("dt");
     term.textContent = label;
     const detail = document.createElement("dd");
-    if (Array.isArray(value)) {
-      detail.append(...value);
-    } else {
-      detail.textContent = value === "" || value == null ? "—" : String(value);
-    }
+    detail.textContent = value === "" || value == null ? "—" : String(value);
     cardFields.append(term, detail);
   }
 }
@@ -617,18 +628,13 @@ async function showCoreCard(coreId) {
       ...CARD_FIELDS.map(([key, label]) => [label, row[key]]),
       ["Dataset", allDatasets[row.dataset]],
     ];
-    // The release's flag columns hold the strings "True" and "1" to "9".
-    const duplication = [];
+    // The release's sample_duplication_flag holds the strings "1" to "9".
     if (row.sample_duplication_flag !== "1") {
-      duplication.push(SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag]);
+      fields.push([
+        "Duplication status",
+        SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag],
+      ]);
     }
-    if (row.location_is_duplicate === "True") {
-      const marks = document.createElement("ul");
-      marks.className = "flag-list";
-      marks.append(markFlag("✓", CHECK_COLOR, "duplicate location"));
-      duplication.push(marks);
-    }
-    if (duplication.length) fields.push(["Duplication status", duplication]);
     const flags = [];
     if (!row.peat) flags.push(markFlag("✗", CROSS_COLOR, "No peat measured"));
     if (row.flagged_from_investigation) flags.push(alertFlag("Error found"));
@@ -647,8 +653,8 @@ async function showLocationSummary(first, count) {
     const summary = row.location_summary;
     renderCard(`${count.toLocaleString()} cores at one location`, [
       ["Coordinates", coordinates(row)],
-      ["Citations", summary.datasets.map((i) => allDatasets[i]).join("; ")],
-      ["Peat depth (cm)", summary.depth_cm && rangeText(summary.depth_cm)],
+      ["Dataset", summary.datasets.map((i) => allDatasets[i]).join("; ")],
+      ["Peat depth range (cm)", summary.depth_cm && rangeText(summary.depth_cm)],
       ["Sample date", summary.sample_date && rangeText(summary.sample_date)],
     ]);
   } catch (error) {

@@ -36,6 +36,10 @@
         border-radius: 6px;
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
       }
+      /* A group's summary page, unlike the white core pages. */
+      #card.summary {
+        background: #e8eef4;
+      }
       #card-close {
         float: right;
         padding: 0 6px;
@@ -99,6 +103,30 @@
         margin: 0;
         overflow-wrap: anywhere;
       }
+      /* Above the MapTiler logo. */
+      #legend {
+        position: absolute;
+        bottom: 40px;
+        left: 10px;
+        margin: 0;
+        padding: 8px 12px;
+        background: #fff;
+        color: #222;
+        border-radius: 6px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+        font-size: 12px;
+        list-style: none;
+      }
+      #legend li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .swatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+      }
       #key-message {
         position: absolute;
         top: 50%;
@@ -122,6 +150,8 @@
   </head>
   <body>
     <div id="map"></div>
+
+    <ul id="legend" aria-label="Marker colors"></ul>
 
     <div id="key-message" role="alert" hidden>
       This page needs your personal link (…/#key=…).
