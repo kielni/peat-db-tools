@@ -1,0 +1,64 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  PeatDB map v2: the private data bucket, and the Lambda behind an HTTP API
+  that serves the map page and its data.
+
+Parameters:
+  DataBucket:
+    Type: String
+    Description: Name of the private bucket with the map's data files
+
+Resources:
+  # sam delete keeps the bucket and its data.
+  Data:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref DataBucket
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  MapFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Architectures: [arm64]
+      MemorySize: 1024
+      # The HTTP API ends a request at 30 s.
+      Timeout: 30
+      Environment:
+        Variables:
+          DATA_URI: !Sub "s3://${DataBucket}"
+      # A role that may list and read only the data bucket, and write logs
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref DataBucket
+      # No path or method: the $default route sends every path here.
+      Events:
+        Http:
+          Type: HttpApi
+    Metadata:
+      # `make api` fills build/api/ before sam build.
+      DockerContext: build/api
+      Dockerfile: Dockerfile
+
+  # The function's default log group, created here to expire logs after 7 days
+  # (Lambda keeps them forever otherwise).
+  MapFunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${MapFunction}"
+      RetentionInDays: 7
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the map; links are ApiUrl#key=...
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/"
+  DataBucket:
+    Description: Name of the data bucket, which `make data` uploads to
+    Value: !Ref Data

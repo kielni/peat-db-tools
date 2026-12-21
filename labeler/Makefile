@@ -1,4 +1,4 @@
-# Peat labeler: Google Sheet tasks and AWS deploy (lint/test live at the root).
+# Peat labeler: Google Sheet tasks, AWS deploy, lint and test.
 # Settings come from local.env (see local.env.example).
 include local.env
 
@@ -16,7 +16,7 @@ IMAGE = $(REGISTRY)/$(ECR_REPO):$(FUNCTION_NAME)
 REQUIRED = AWS_REGION FUNCTION_NAME ECR_REPO SITE_BUCKET SITE_URL SHEET_ID \
 	MAPTILER_API_KEY
 
-.PHONY: check-env keys export build push deploy \
+.PHONY: check-env keys export build push deploy lint test \
 	render site url logs
 
 ## Google Sheet
@@ -62,3 +62,13 @@ site: render
 
 logs:
 	aws logs tail /aws/lambda/$(FUNCTION_NAME) --follow
+
+## Checks
+
+lint:
+	uv run ruff format .
+	uv run ruff check .
+	npx prettier --write --log-level warn "**/*.{html,css,js}"
+
+test:
+	uv run pytest

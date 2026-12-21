@@ -1,13 +1,11 @@
 [project]
-name = "peat-db-tools"
+name = "peat-labeler"
 version = "0.1.0"
-description = "Tools for building the peat database"
+description = "Peat labeler: map page and Lambda function for labeling grid cells"
 requires-python = "==3.12.*"  # match the Lambda's python3.12 runtime
-# Runtime dependencies are also what the labeler's Lambda image installs (via uv export)
+# Runtime dependencies are also what the Lambda image installs (via uv export)
 dependencies = [
-    "geopandas>=1.2.0",
     "gspread>=6.2,<7",
-    "scipy>=1.18.1",
 ]
 
 [dependency-groups]
@@ -24,5 +22,5 @@ package = false
 select = ["E", "F", "W"]
 
 [tool.pytest.ini_options]
-pythonpath = ["labeler/lambda", "labeler/scripts", "peat-db-map-v1/scripts"]
-testpaths = ["labeler/tests", "peat-db-map-v1/tests"]
+pythonpath = ["lambda", "scripts"]
+testpaths = ["tests"]
