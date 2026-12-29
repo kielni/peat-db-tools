@@ -1,5 +1,6 @@
-# PeatDB interactive map: preprocess data and deploy to S3 (lint/test live at
-# the root). Settings come from local.env (see local.env.example).
+# PeatDB interactive map: preprocess data, deploy to S3, lint and test (lint
+# and test cover overture/ and shared/ too). Settings come from local.env
+# (see local.env.example).
 include local.env
 
 export AWS_DEFAULT_REGION = $(AWS_REGION)
@@ -7,7 +8,7 @@ export AWS_DEFAULT_REGION = $(AWS_REGION)
 # map.js mirrors these preprocess settings; read them from the one source
 config = $(shell sed -n 's/^$(1) = //p' scripts/config.py)
 
-.PHONY: preprocess render deploy
+.PHONY: preprocess render deploy lint test
 
 ## Data
 
@@ -54,3 +55,13 @@ deploy: render
 	aws s3 cp build/site/map.js s3://$(SITE_BUCKET)/map.js \
 		--content-type text/javascript --cache-control no-cache
 	@echo "Deployed to $(SITE_URL)/index.html"
+
+## Checks
+
+lint:
+	uv run ruff format .
+	uv run ruff check .
+	npx prettier --write --log-level warn "**/*.{html,css,js}"
+
+test:
+	uv run pytest

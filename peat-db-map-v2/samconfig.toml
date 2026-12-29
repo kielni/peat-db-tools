@@ -1,0 +1,13 @@
+version = 0.1
+
+[default.deploy.parameters]
+resolve_s3 = true
+s3_prefix = "peat-map-v2"
+region = "us-east-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "DataBucket=\"peat-db-map-v2\""
+
+[default.global.parameters]
+stack_name = "peat-map-v2"
+region = "us-east-1"
