@@ -106,18 +106,47 @@
         margin: 0;
         overflow-wrap: anywhere;
       }
-      /* Above the MapTiler logo. */
-      #legend {
+      /* The filter above the legend, both above the MapTiler logo. */
+      #map-key {
         position: absolute;
         bottom: 40px;
         left: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #filter,
+      #legend {
         margin: 0;
         padding: 8px 12px;
         background: #fff;
         color: #222;
+        border: none;
         border-radius: 6px;
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
         font-size: 12px;
+      }
+      /* One row, with the "Show" legend centered on the radio labels. */
+      #filter {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      /* Floating keeps the legend inside the box instead of on its border. */
+      #filter legend {
+        float: left;
+        padding: 0;
+        font-weight: bold;
+      }
+      #filter label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #filter input {
+        margin: 0;
+      }
+      #legend {
         list-style: none;
       }
       #legend li {
@@ -154,7 +183,15 @@
   <body>
     <div id="map"></div>
 
-    <ul id="legend" aria-label="Marker colors"></ul>
+    <div id="map-key">
+      <fieldset id="filter">
+        <legend>Show</legend>
+        <label><input type="radio" name="filter" value="all" checked /> All</label>
+        <label><input type="radio" name="filter" value="peat" /> Peat</label>
+        <label><input type="radio" name="filter" value="non-peat" /> No peat</label>
+      </fieldset>
+      <ul id="legend" aria-label="Marker colors"></ul>
+    </div>
 
     <div id="key-message" role="alert" hidden>
       This page needs your personal link (…/#key=…).

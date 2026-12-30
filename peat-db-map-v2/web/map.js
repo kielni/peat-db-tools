@@ -65,8 +65,14 @@ let clustersZoom = null; // zoom of the prebuilt clusters on the map
 let cardRequest = 0; // id of the latest card shown
 // Group of cores the pager steps through: their core_ids, the page shown
 // (0 is the summary, 1 to coreIds.length are the cores), and a function that
-// shows the summary. A group is a location, or a cluster too dense to split.
+// shows the summary, or null when the group has no summary page. A group is
+// a location, or a cluster too dense to split.
 let group = null;
+// Class of cores the filter shows: "all", "peat" or "non-peat".
+let peatFilter = "all";
+// core_id -> peat for the cores in the "cores" source, so the pager can
+// filter a group's cores by class.
+const corePeat = new Map();
 // Donut markers by source and cluster, and those on the map now.
 const donuts = new Map();
 let donutsOnScreen = new Map();
@@ -111,6 +117,21 @@ function clusterRadius(count) {
   return ["step", count, 13, 10, 16, 100, 19, 1000, 22];
 }
 
+// Cores of the class the filter shows, out of `count` cores of which
+// `peatCount` are peat. visibleCountExpression gives the same count as a
+// MapLibre expression over feature properties.
+function visibleCount(count, peatCount) {
+  if (peatFilter === "peat") return peatCount;
+  if (peatFilter === "non-peat") return count - peatCount;
+  return count;
+}
+
+function visibleCountExpression(count, peatCount) {
+  if (peatFilter === "peat") return peatCount;
+  if (peatFilter === "non-peat") return ["-", count, peatCount];
+  return count;
+}
+
 // A donut whose ring shows the peat (teal) and non-peat (mustard) shares of
 // a cluster, around a white center with the core count, following
 // MapLibre's HTML clusters example.
@@ -142,16 +163,20 @@ function donutElement(count, peatCount) {
 
 // Show a donut for each cluster drawn from `source`, reusing markers by key.
 // `counts` returns a feature's key, core count and peat count, or null for
-// a feature that is not a cluster.
+// a feature that is not a cluster. A donut counts only the cores the filter
+// shows, and a cluster with none has no donut.
 function showDonuts(source, counts, shown) {
   for (const feature of map.querySourceFeatures(source)) {
     const cluster = counts(feature.properties);
     if (!cluster) continue;
+    const visible = visibleCount(cluster.count, cluster.peat);
+    if (visible === 0) continue;
     const key = `${source}:${cluster.key}`;
     let marker = donuts.get(key);
     if (!marker) {
+      const visiblePeat = peatFilter === "non-peat" ? 0 : cluster.peat;
       marker = new maptilersdk.Marker({
-        element: donutElement(cluster.count, cluster.peat),
+        element: donutElement(visible, visiblePeat),
       }).setLngLat(feature.geometry.coordinates);
       donuts.set(key, marker);
     }
@@ -205,21 +230,21 @@ function setSourceData(source, features) {
   map.getSource(source).setData(collection(features));
 }
 
-// Invisible circle layer under the donuts, which clicks hit.
-function addClusterHitLayer(id, source, count, extra) {
+// Invisible circle layer under the donuts, which clicks hit. applyFilter
+// sets its filter and radius.
+function addClusterHitLayer(id, source, extra) {
   map.addLayer({
     id,
     type: "circle",
     source,
     ...extra,
-    paint: {
-      "circle-radius": clusterRadius(count),
-      "circle-opacity": 0,
-    },
+    paint: { "circle-opacity": 0 },
   });
 }
 
-function addCountLayers(id, source, count, extra, color) {
+// Circle and count label layers. applyFilter sets their filters, the
+// circle's radius and the label's text.
+function addCountLayers(id, source, extra, color) {
   map.addLayer({
     id: `${id}-circle`,
     type: "circle",
@@ -227,7 +252,6 @@ function addCountLayers(id, source, count, extra, color) {
     ...extra,
     paint: {
       "circle-color": color,
-      "circle-radius": clusterRadius(count),
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 2,
     },
@@ -238,7 +262,6 @@ function addCountLayers(id, source, count, extra, color) {
     source,
     ...extra,
     layout: {
-      "text-field": ["to-string", count],
       "text-font": ["Noto Sans Bold"], // a font the MapTiler style serves
       "text-size": 12,
       "text-allow-overlap": true,
@@ -246,6 +269,49 @@ function addCountLayers(id, source, count, extra, color) {
     },
     paint: { "text-color": "#ffffff" },
   });
+}
+
+// Set each layer's filter, radius and label from the cores the filter
+// shows: features with none of them hide, and circles and labels follow
+// their visible count.
+function applyFilter() {
+  const prebuilt = visibleCountExpression(["get", "count"], ["get", "peat_count"]);
+  map.setFilter("clusters-hit", [">", prebuilt, 0]);
+  map.setPaintProperty("clusters-hit", "circle-radius", clusterRadius(prebuilt));
+
+  const cluster = visibleCountExpression(["get", "cores"], ["get", "peat_cores"]);
+  map.setFilter("cores-cluster-hit", [
+    "all",
+    ["has", "point_count"],
+    [">", cluster, 0],
+  ]);
+  map.setPaintProperty("cores-cluster-hit", "circle-radius", clusterRadius(cluster));
+
+  const location = visibleCountExpression(["get", "count"], ["get", "peat_count"]);
+  const locationFilter = [
+    "all",
+    ["!", ["has", "point_count"]],
+    [">", ["get", "count"], 1],
+    [">", location, 0],
+  ];
+  map.setFilter("cores-location-circle", locationFilter);
+  map.setFilter("cores-location-count", locationFilter);
+  map.setPaintProperty(
+    "cores-location-circle",
+    "circle-radius",
+    clusterRadius(location),
+  );
+  map.setLayoutProperty("cores-location-count", "text-field", ["to-string", location]);
+
+  const pointFilter = [
+    "all",
+    ["!", ["has", "point_count"]],
+    ["==", ["get", "count"], 1],
+  ];
+  if (peatFilter !== "all") {
+    pointFilter.push(["==", ["get", "peat"], peatFilter === "peat"]);
+  }
+  map.setFilter("cores-point", pointFilter);
 }
 
 for (const [color, description] of LEGEND) {
@@ -289,9 +355,7 @@ const map = new maptilersdk.Map({
 map.on("load", () => {
   // Prebuilt clusters for the current zoom, from the API.
   map.addSource("clusters", { type: "geojson", data: collection([]) });
-  addClusterHitLayer("clusters-hit", "clusters", ["get", "count"], {
-    maxzoom: CLUSTER_MAX_ZOOM,
-  });
+  addClusterHitLayer("clusters-hit", "clusters", { maxzoom: CLUSTER_MAX_ZOOM });
 
   // Each point is one location: a core, or several cores at the same
   // coordinates with their count. Clusters sum the counts into `cores` and
@@ -307,25 +371,17 @@ map.on("load", () => {
       peat_cores: ["+", ["get", "peat_count"]],
     },
   });
-  addClusterHitLayer("cores-cluster-hit", "cores", ["get", "cores"], {
-    filter: ["has", "point_count"],
-    minzoom: CLUSTER_MAX_ZOOM,
-  });
+  addClusterHitLayer("cores-cluster-hit", "cores", { minzoom: CLUSTER_MAX_ZOOM });
   addCountLayers(
     "cores-location",
     "cores",
-    ["get", "count"],
-    {
-      filter: ["all", ["!", ["has", "point_count"]], [">", ["get", "count"], 1]],
-      minzoom: CLUSTER_MAX_ZOOM,
-    },
+    { minzoom: CLUSTER_MAX_ZOOM },
     LOCATION_COLOR,
   );
   map.addLayer({
     id: "cores-point",
     type: "circle",
     source: "cores",
-    filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "count"], 1]],
     minzoom: CLUSTER_MAX_ZOOM,
     // Peat cores draw on top of non-peat cores.
     layout: { "circle-sort-key": ["case", ["get", "peat"], 1, 0] },
@@ -344,6 +400,7 @@ map.on("load", () => {
     },
   });
 
+  applyFilter();
   loadView();
 });
 
@@ -364,6 +421,16 @@ map.on("click", handleClick);
 document.getElementById("card-close").addEventListener("click", closeCard);
 pagerPrev.addEventListener("click", () => showGroupPage(group.page - 1));
 pagerNext.addEventListener("click", () => showGroupPage(group.page + 1));
+// Donut elements show the old counts, so the filter drops them all and
+// updateDonuts builds new ones. Before the map loads, the load handler
+// applies the filter instead.
+document.getElementById("filter").addEventListener("change", (event) => {
+  peatFilter = event.target.value;
+  for (const marker of donuts.values()) marker.remove();
+  donuts.clear();
+  donutsOnScreen.clear();
+  if (map.getLayer("cores-point")) applyFilter();
+});
 
 // Merge cores at identical coordinates into one point per location, with
 // the location's core count, peat count and lowest core_id. Preprocess
@@ -427,7 +494,13 @@ async function loadView() {
       }
     } else {
       const cores = await fetchJson(`/cores?bbox=${viewBbox()}`);
-      if (request === viewRequest) setSourceData("cores", locations(cores.features));
+      if (request === viewRequest) {
+        corePeat.clear();
+        for (const { properties } of cores.features) {
+          corePeat.set(properties.core_id, properties.peat);
+        }
+        setSourceData("cores", locations(cores.features));
+      }
     }
   } catch (error) {
     console.error("Could not load the map data", error);
@@ -674,9 +747,20 @@ function showClusterSummary(coreCount, locationCount, lat, lng) {
   ]);
 }
 
+// Under a filter, the group keeps only cores of the filtered class and has
+// no summary page: the summaries count both classes.
 function openGroup(coreIds, showSummary) {
-  group = { coreIds, page: 0, showSummary };
-  showGroupPage(0);
+  if (peatFilter === "all") {
+    group = { coreIds, page: 0, showSummary };
+  } else {
+    const peat = peatFilter === "peat";
+    group = {
+      coreIds: coreIds.filter((id) => corePeat.get(id) === peat),
+      page: 1,
+      showSummary: null,
+    };
+  }
+  showGroupPage(group.page);
 }
 
 // Page 0 of a group is its summary; pages 1 to coreIds.length are its cores.
@@ -693,7 +777,7 @@ function updatePager() {
   const count = group.coreIds.length;
   pagerLabel.textContent =
     page === 0 ? "Summary" : `${page.toLocaleString()} of ${count.toLocaleString()}`;
-  pagerPrev.disabled = page === 0;
+  pagerPrev.disabled = page === (group.showSummary ? 0 : 1);
   pagerNext.disabled = page === count;
 }
 
