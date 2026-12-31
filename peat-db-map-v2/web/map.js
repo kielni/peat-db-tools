@@ -585,17 +585,18 @@ function alertFlag(label) {
   return item;
 }
 
-// Fields are [label, value] pairs; flags are list items from markFlag or
-// alertFlag, listed above the fields.
+// Fields are [label, value] pairs, skipped when the value is empty; flags are
+// list items from markFlag or alertFlag, listed above the fields.
 function renderCard(title, fields, flags = []) {
   cardLoading.hidden = true;
   cardTitle.textContent = title;
   cardFlags.append(...flags);
   for (const [label, value] of fields) {
+    if (value === "" || value == null) continue;
     const term = document.createElement("dt");
     term.textContent = label;
     const detail = document.createElement("dd");
-    detail.textContent = value === "" || value == null ? "—" : String(value);
+    detail.textContent = String(value);
     cardFields.append(term, detail);
   }
 }
