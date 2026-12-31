@@ -22,8 +22,12 @@ def add_card_values(cores: pd.DataFrame) -> pd.DataFrame:
       depth reported)
     - ``sample_date``: ``yyyy``, ``yyyy-mm`` or ``yyyy-mm-dd``, whichever
       parts are filled, or ``None``
+    - ``investigation_notes``: the investigation code, or ``None`` for
+      cores not flagged from investigation
     """
     cores = cores.copy()
+    notes = cores["investigation_notes"]
+    cores["investigation_notes"] = notes.astype(object).where(notes != "", None)
     depth_cm = pd.to_numeric(cores["depth_cm"], errors="coerce")
     cores["depth_cm"] = pd.Series(
         ["n/a" if d == DEPTH_NOT_REPORTED else d for d in depth_cm],
@@ -120,6 +124,7 @@ def write_cards(cores: pd.DataFrame, out_dir: Path) -> None:
             "site_condition_class",
             "peat",
             "flagged_from_investigation",
+            "investigation_notes",
             "location_is_duplicate",
             "sample_duplication_flag",
             "location_first",
