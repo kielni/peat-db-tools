@@ -355,6 +355,9 @@ map.on("load", () => {
     data: collection([]),
     cluster: true,
     clusterRadius: CLUSTER_RADIUS_PX,
+    // Cluster only where 10 or more locations fall within the radius, so
+    // sparse areas show single cores and dense clumps still cluster.
+    clusterMinPoints: 10,
     clusterMaxZoom: MAX_ZOOM,
     clusterProperties: {
       cores: ["+", ["get", "count"]],
@@ -410,7 +413,8 @@ map.on("moveend", () => {
   const url = new URL(window.location.href);
   url.searchParams.set("lat", lat.toFixed(5));
   url.searchParams.set("lng", lng.toFixed(5));
-  url.searchParams.set("zoom", map.getZoom().toFixed(2));
+  // Number() drops trailing zeros, so a whole zoom reads zoom=11.
+  url.searchParams.set("zoom", Number(map.getZoom().toFixed(2)));
   history.replaceState(null, "", url);
 });
 map.on("render", updateDonuts);
@@ -545,9 +549,14 @@ function handleClick(event) {
 }
 
 // Zoom the map to fit the bounds of a cluster's cores, leaving room for the
-// circles at the edges.
+// circles at the edges. The zoom rounds down to a whole number, which still
+// fits the bounds.
 function fitCores(bounds) {
-  map.fitBounds(bounds, { padding: CLUSTER_RADIUS_PX, maxZoom: MAX_ZOOM });
+  const { center, zoom } = map.cameraForBounds(bounds, {
+    padding: CLUSTER_RADIUS_PX,
+    maxZoom: MAX_ZOOM,
+  });
+  map.easeTo({ center, zoom: Math.floor(zoom) });
 }
 
 // Zoom in to split a cluster. A cluster that only splits past the map's
