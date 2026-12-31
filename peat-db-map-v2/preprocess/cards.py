@@ -22,12 +22,32 @@ def add_card_values(cores: pd.DataFrame) -> pd.DataFrame:
       depth reported)
     - ``sample_date``: ``yyyy``, ``yyyy-mm`` or ``yyyy-mm-dd``, whichever
       parts are filled, or ``None``
-    - ``investigation_notes``: the investigation code, or ``None`` for
-      cores not flagged from investigation
+    - ``investigation_notes``, ``notes_for_coordinates``,
+      ``original_dataset_source_citation`` and
+      ``site_condition_disturbance_type``: the release's text, or ``None``
+      when empty
+    - ``carbon_data``: true when a carbon content (%C) column is filled
+    - ``bulk_density_data``: true when a bulk density value or interval
+      column is filled
     """
     cores = cores.copy()
-    notes = cores["investigation_notes"]
-    cores["investigation_notes"] = notes.astype(object).where(notes != "", None)
+    for column in [
+        "investigation_notes",
+        "notes_for_coordinates",
+        "original_dataset_source_citation",
+        "site_condition_disturbance_type",
+    ]:
+        text = cores[column]
+        cores[column] = text.astype(object).where(text != "", None)
+    carbon = ["soil_carbon_content_single_value", "soil_carbon_content_values_list"]
+    cores["carbon_data"] = (cores[carbon] != "").any(axis=1)
+    bulk_density = [
+        "soil_bulk_density_single_value",
+        "soil_bulk_density_values_list",
+        "soil_bulk_density_interval_top",
+        "soil_bulk_density_interval_bottom",
+    ]
+    cores["bulk_density_data"] = (cores[bulk_density] != "").any(axis=1)
     depth_cm = pd.to_numeric(cores["depth_cm"], errors="coerce")
     cores["depth_cm"] = pd.Series(
         ["n/a" if d == DEPTH_NOT_REPORTED else d for d in depth_cm],
@@ -125,6 +145,12 @@ def write_cards(cores: pd.DataFrame, out_dir: Path) -> None:
             "peat",
             "flagged_from_investigation",
             "investigation_notes",
+            "notes_for_coordinates",
+            "original_dataset_source_citation",
+            "other_citations",
+            "site_condition_disturbance_type",
+            "carbon_data",
+            "bulk_density_data",
             "location_is_duplicate",
             "sample_duplication_flag",
             "location_first",

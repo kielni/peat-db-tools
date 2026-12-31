@@ -28,11 +28,15 @@ def test_preprocess_outputs(build_dir: Path) -> None:
     ]
     assert [card["core_id"] for card in cards] == list(cores["core_id"])
     assert all(datasets[card["dataset"]] for card in cards)
-    # The lowest-flag card names the datasets of the dropped rows.
+    # The lowest-flag card names the datasets and citations of the dropped rows.
     sample = [card for card in cards if card["sample_id"] == "131771"]
     assert sorted(card["sample_duplication_flag"] for card in sample) == ["4", "9", "9"]
     [others] = [card["other_datasets"] for card in cards if "other_datasets" in card]
     assert {datasets[i] for i in others} == {"PDD-Can (2025)", "Hugelius et al. (2020)"}
+    [citations] = [
+        card["other_citations"] for card in cards if "other_citations" in card
+    ]
+    assert set(citations) == {"dalton_garneau_melton_2025", "Hugelius2020-fd"}
     # The pager steps through a location's cores by consecutive core_id.
     for card in cards:
         if "location_count" in card:

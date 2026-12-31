@@ -32,6 +32,8 @@ const CARD_FIELDS = [
   ["depth_cm", "Peat depth (cm)"],
   ["sample_date", "Sample date"],
   ["site_condition_class", "Site condition"],
+  ["site_condition_disturbance_type", "Disturbance type"],
+  ["notes_for_coordinates", "Coordinate notes"],
 ];
 // sample_duplication_flag meanings, verbatim from the release's
 // DATA_DICTIONARY.md.
@@ -674,6 +676,15 @@ async function showCoreCard(coreId) {
       ["Coordinates", coordinates(row)],
       ...CARD_FIELDS.map(([key, label]) => [label, row[key]]),
       ["Dataset", datasets.map((i) => allDatasets[i]).join("; ")],
+      // The core's own citation, then those of its merged duplicates.
+      [
+        "Source citation",
+        [row.original_dataset_source_citation, ...(row.other_citations ?? [])]
+          .filter(Boolean)
+          .join("; "),
+      ],
+      ["Carbon data", row.carbon_data ? "Yes" : "No"],
+      ["Bulk density data", row.bulk_density_data ? "Yes" : "No"],
     ];
     // The release's sample_duplication_flag holds the strings "1" to "9".
     if (row.sample_duplication_flag !== "1") {
