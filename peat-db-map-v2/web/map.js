@@ -23,7 +23,7 @@ const CROSS_COLOR = "#D7191C"; // card cross before a false flag
 const LEGEND = [
   [PEAT_COLOR, "Peat"],
   [NON_PEAT_COLOR, "No peat"],
-  [ERROR_COLOR, "Error found"],
+  [ERROR_COLOR, "Flagged from Investigation"],
   [LOCATION_COLOR, "Several cores at one location"],
 ];
 
@@ -32,6 +32,8 @@ const CARD_FIELDS = [
   ["depth_cm", "Peat depth (cm)"],
   ["sample_date", "Sample date"],
   ["site_condition_class", "Site condition"],
+  ["site_condition_disturbance_type", "Disturbance type"],
+  ["notes_for_coordinates", "Coordinate notes"],
 ];
 // sample_duplication_flag meanings, verbatim from the release's
 // DATA_DICTIONARY.md.
@@ -45,6 +47,58 @@ const SAMPLE_DUPLICATION_FLAGS = {
   7: "Sample found to be a redundant instance of a rounded duplicate and we have high confidence that this is a true duplicate.",
   8: "Sample not obtained from a confirmed primary field study and found to potentially be the duplicate of another measurement within the same source dataset.",
   9: "Sample found to be a redundant instance of an exact or highly confident duplicate, but contains additional information not present in the corresponding duplicate record (e.g., complementary measurements, metadata, or site attributes). Users should review both records before removing duplicates, as deleting either record may result in the loss of unique information.",
+};
+// investigation_notes codes: "Short description: Long description",
+// verbatim from the release's DATA_DICTIONARY.md.
+const INVESTIGATION_NOTES = {
+  1: "Evergreen Needleleaf Forests: Dominated by evergreen conifer trees (canopy >2 m). Tree cover >60%.",
+  2: "Evergreen Broadleaf Forests: Dominated by evergreen broadleaf/palmate trees (canopy >2 m). Tree cover >60%.",
+  3: "Deciduous Needleleaf Forests: Dominated by deciduous needleleaf (larch) trees (canopy >2 m). Tree cover >60%.",
+  4: "Deciduous Broadleaf Forests: Dominated by deciduous broadleaf trees (canopy >2 m). Tree cover >60%.",
+  5: "Mixed Forests: No single type dominates (40–60% each of deciduous and evergreen). Tree cover >60%.",
+  6: "Closed Shrublands: Woody perennials (1–2 m) >60% cover.",
+  7: "Open Shrublands: Woody perennials (1–2 m) 10–60% cover.",
+  8: "Woody Savannas: Tree cover 30–60% (canopy >2 m).",
+  9: "Savannas: Tree cover 10–30% (canopy >2 m).",
+  10: "Grasslands: Dominated by herbaceous annuals (<2 m).",
+  11: "Permanent Wetlands: Permanently inundated lands with 30–60% water cover and >10% vegetated cover.",
+  12: "Croplands: ≥60% of area is cultivated cropland.",
+  13: "Urban and Built-up Lands: ≥30% impervious surface (buildings, asphalt, vehicles).",
+  14: "Cropland/Natural Vegetation Mosaics: Mosaics of small-scale cultivation (40–60%) with natural vegetation.",
+  15: "Permanent Snow and Ice: ≥60% of area covered by snow/ice for ≥10 months/year.",
+  16: "Barren: ≥60% non-vegetated (sand, rock, soil) with <10% vegetation.",
+  17: "Water Bodies: ≥60% of area covered by permanent water bodies.",
+  "17_0": "Water (unspecified): In water; no approximate distance to shore given.",
+  "17_1": "Water 0–0.5 km: Distance to shore: 0–0.5 km.",
+  "17_2": "Water 0.5–1 km: Distance to shore: 0.5–1 km.",
+  "17_3": "Water 1–3 km: Distance to shore: 1–3 km.",
+  "17_4": "Water 3–5 km: Distance to shore: 3–5 km.",
+  "17_5": "Water 5–10 km: Distance to shore: 5–10 km.",
+  "17_6": "Water 10–20 km: Distance to shore: 10–20 km.",
+  "17_7": "Water 20–50 km: Distance to shore: 20–50 km.",
+  "17_8": "Water 50–100 km: Distance to shore: 50–100 km.",
+  "17_9": "Water 100–500 km: Distance to shore: 100–500 km.",
+  "17_10": "Water >500 km: Distance to shore: >500 km.",
+  "18_1":
+    "Confirmed saline environment – unspecified habitat: The original data source (e.g., publication, metadata, or author communication) explicitly indicates that the core was collected from a saline environment, but the specific habitat is unknown or unspecified.",
+  "18_1_1":
+    "Confirmed saline environment – mangrove: The original data source explicitly indicates that the core was collected from a mangrove environment.",
+  "18_1_2":
+    "Confirmed saline environment – salt marsh: The original data source explicitly indicates that the core was collected from a salt marsh environment.",
+  "18_1_3":
+    "Confirmed saline environment – brackish marsh: The original data source explicitly indicates that the core was collected from a brackish marsh environment.",
+  "18_1_4":
+    "Confirmed saline environment – other habitat: The original data source explicitly indicates that the core was collected from a saline environment other than the habitats listed above.",
+  "18_2":
+    "Suspected saline environment – unspecified habitat: The core is located in close proximity to a site from the Coastal Carbon Atlas database or another known saline/coastal sampling effort, suggesting that the core may originate from a saline environment, but the specific habitat is unknown or unspecified.",
+  "18_2_1":
+    "Suspected saline environment – mangrove: The core is located in close proximity to a known mangrove sampling site, suggesting that the core may originate from a mangrove environment.",
+  "18_2_2":
+    "Suspected saline environment – salt marsh: The core is located in close proximity to a known salt marsh sampling site, suggesting that the core may originate from a salt marsh environment.",
+  "18_2_3":
+    "Suspected saline environment – brackish marsh: The core is located in close proximity to a known brackish marsh sampling site, suggesting that the core may originate from a brackish marsh environment.",
+  "18_2_4":
+    "Suspected saline environment – other habitat: The core is located in close proximity to a known saline sampling site associated with a habitat other than those listed above.",
 };
 const keyMessage = document.getElementById("key-message");
 const card = document.getElementById("card");
@@ -301,6 +355,9 @@ map.on("load", () => {
     data: collection([]),
     cluster: true,
     clusterRadius: CLUSTER_RADIUS_PX,
+    // Cluster only where 10 or more locations fall within the radius, so
+    // sparse areas show single cores and dense clumps still cluster.
+    clusterMinPoints: 10,
     clusterMaxZoom: MAX_ZOOM,
     clusterProperties: {
       cores: ["+", ["get", "count"]],
@@ -356,7 +413,8 @@ map.on("moveend", () => {
   const url = new URL(window.location.href);
   url.searchParams.set("lat", lat.toFixed(5));
   url.searchParams.set("lng", lng.toFixed(5));
-  url.searchParams.set("zoom", map.getZoom().toFixed(2));
+  // Number() drops trailing zeros, so a whole zoom reads zoom=11.
+  url.searchParams.set("zoom", Number(map.getZoom().toFixed(2)));
   history.replaceState(null, "", url);
 });
 map.on("render", updateDonuts);
@@ -491,9 +549,14 @@ function handleClick(event) {
 }
 
 // Zoom the map to fit the bounds of a cluster's cores, leaving room for the
-// circles at the edges.
+// circles at the edges. The zoom rounds down to a whole number, which still
+// fits the bounds.
 function fitCores(bounds) {
-  map.fitBounds(bounds, { padding: CLUSTER_RADIUS_PX, maxZoom: MAX_ZOOM });
+  const { center, zoom } = map.cameraForBounds(bounds, {
+    padding: CLUSTER_RADIUS_PX,
+    maxZoom: MAX_ZOOM,
+  });
+  map.easeTo({ center, zoom: Math.floor(zoom) });
 }
 
 // Zoom in to split a cluster. A cluster that only splits past the map's
@@ -577,25 +640,18 @@ function markFlag(symbol, color, label) {
   return item;
 }
 
-// A flag line in red text, for a problem with the core.
-function alertFlag(label) {
-  const item = document.createElement("li");
-  item.textContent = label;
-  item.style.color = ERROR_COLOR;
-  return item;
-}
-
-// Fields are [label, value] pairs; flags are list items from markFlag or
-// alertFlag, listed above the fields.
+// Fields are [label, value] pairs, skipped when the value is empty; flags are
+// list items from markFlag, listed above the fields.
 function renderCard(title, fields, flags = []) {
   cardLoading.hidden = true;
   cardTitle.textContent = title;
   cardFlags.append(...flags);
   for (const [label, value] of fields) {
+    if (value === "" || value == null) continue;
     const term = document.createElement("dt");
     term.textContent = label;
     const detail = document.createElement("dd");
-    detail.textContent = value === "" || value == null ? "—" : String(value);
+    detail.textContent = String(value);
     cardFields.append(term, detail);
   }
 }
@@ -629,6 +685,15 @@ async function showCoreCard(coreId) {
       ["Coordinates", coordinates(row)],
       ...CARD_FIELDS.map(([key, label]) => [label, row[key]]),
       ["Dataset", datasets.map((i) => allDatasets[i]).join("; ")],
+      // The core's own citation, then those of its merged duplicates.
+      [
+        "Source citation",
+        [row.original_dataset_source_citation, ...(row.other_citations ?? [])]
+          .filter(Boolean)
+          .join("; "),
+      ],
+      ["Carbon data", row.carbon_data ? "Yes" : "No"],
+      ["Bulk density data", row.bulk_density_data ? "Yes" : "No"],
     ];
     // The release's sample_duplication_flag holds the strings "1" to "9".
     if (row.sample_duplication_flag !== "1") {
@@ -637,9 +702,14 @@ async function showCoreCard(coreId) {
         SAMPLE_DUPLICATION_FLAGS[row.sample_duplication_flag],
       ]);
     }
+    if (row.investigation_notes) {
+      fields.push([
+        `Investigation flag ${row.investigation_notes}`,
+        INVESTIGATION_NOTES[row.investigation_notes],
+      ]);
+    }
     const flags = [];
     if (!row.peat) flags.push(markFlag("✗", CROSS_COLOR, "No peat measured"));
-    if (row.flagged_from_investigation) flags.push(alertFlag("Error found"));
     renderCard(`Sample ID ${row.sample_id}`, fields, flags);
   } catch (error) {
     if (request === cardRequest) renderError(error);

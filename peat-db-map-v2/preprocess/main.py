@@ -95,20 +95,34 @@ def merge_samples(rows: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     field study) or 9 (a duplicate with extra information). Drop the rest.
 
     The lowest-flag row gets ``other_datasets``: the ``dataset`` numbers of
-    its dropped rows, without its own. Rows with none get ``None``.
+    its dropped rows, and ``other_citations``: their non-empty
+    ``original_dataset_source_citation`` values, each without its own. Rows
+    with none get ``None``.
     """
     flags = rows["sample_duplication_flag"].astype(int)
     lowest = flags.groupby(rows["sample_id"]).idxmin()
     kept = rows.index.isin(lowest) | flags.isin([1, 9])
 
     other_datasets: dict[int, list[int]] = {}
-    for sample_id, datasets in rows[~kept].groupby("sample_id")["dataset"]:
+    other_citations: dict[int, list[str]] = {}
+    for sample_id, dropped in rows[~kept].groupby("sample_id"):
         row = lowest[sample_id]
-        others = [int(d) for d in datasets.unique() if d != rows.at[row, "dataset"]]
-        if others:
-            other_datasets[row] = others
+        datasets = [
+            int(d) for d in dropped["dataset"].unique() if d != rows.at[row, "dataset"]
+        ]
+        if datasets:
+            other_datasets[row] = datasets
+        own_citation = rows.at[row, "original_dataset_source_citation"]
+        citations = [
+            c
+            for c in dropped["original_dataset_source_citation"].unique()
+            if c not in ("", own_citation)
+        ]
+        if citations:
+            other_citations[row] = citations
     merged = rows[kept].copy()
     merged["other_datasets"] = [other_datasets.get(row) for row in merged.index]
+    merged["other_citations"] = [other_citations.get(row) for row in merged.index]
     log.info(
         f"Dropped {len(rows) - len(merged):,} rows that repeat a sample; "
         f"kept {len(merged):,} rows"
